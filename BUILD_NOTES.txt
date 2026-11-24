@@ -1,5 +1,5 @@
 돌봄한눈 Android 하이브리드 앱
-운영 주소: https://homecare.designboard.net/
+운영 주소: https://dolbomhannun.kr/
 패키지: net.softm.care.homecare
 
 원본 softm.god.whisper의 소스와 Gradle wrapper를 복사했습니다.
