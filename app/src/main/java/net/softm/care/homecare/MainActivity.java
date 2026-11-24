@@ -30,7 +30,9 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
     private HannunInAppUpdateManager appUpdater;
-    private static final String HOME = "https://homecare.designboard.net/";
+    private static final String HOME = "https://dolbomhannun.kr/";
+    private static final String PRIMARY_HOST = "dolbomhannun.kr";
+    private static final String LEGACY_HOST = "homecare.designboard.net";
     /** SOFTM-MEMBERS START 날짜:20261120 : 외부 SNS 인증 복귀와 기관 증빙 선택을 공식 웹 화면에만 허용 */
     private static final int DOCUMENT_REQUEST = 620;
     private static final int SAVE_DOCUMENT_REQUEST = 621;
@@ -72,7 +74,7 @@ public class MainActivity extends Activity {
         landing.setPadding(dp(28), dp(32), dp(28), dp(32));
         landing.setBackgroundColor(0xfff3f8f5);
         ImageView landingIcon = new ImageView(this);
-        landingIcon.setImageResource(R.drawable.ic_launcher);
+        landingIcon.setImageResource(R.drawable.dolbom_brand);
         landingIcon.setContentDescription(null);
         landing.addView(landingIcon, new LinearLayout.LayoutParams(dp(88), dp(88)));
         TextView landingTitle = new TextView(this);
@@ -281,7 +283,9 @@ public class MainActivity extends Activity {
     /** SOFTM-MEMBERS END */
 
     private boolean trusted(Uri uri) {
-        return "https".equals(uri.getScheme()) && "homecare.designboard.net".equals(uri.getHost())
+        String host = uri.getHost();
+        boolean officialHost = PRIMARY_HOST.equals(host) || LEGACY_HOST.equals(host);
+        return "https".equals(uri.getScheme()) && officialHost
             && (uri.getPort() == -1 || uri.getPort() == 443);
     }
     private boolean route(Uri uri) {
