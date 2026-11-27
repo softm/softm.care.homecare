@@ -11,8 +11,8 @@ android {
         applicationId 'net.softm.care.homecare'
         minSdk 24 // SOFTM-PLAY-PROTECTION 날짜:20261007 : 활성화된 Play 자동 보호의 최소 SDK 요구 충족
         targetSdk 36
-        versionCode 9
-        versionName '1.0.7'
+        versionCode 10
+        versionName '1.0.8'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
     signingConfigs {
@@ -34,6 +34,7 @@ android {
 }
 
 dependencies {
+    implementation 'com.github.softm:hannun-in-app-review-android:1.0.0'
     implementation 'com.github.softm:hannun-in-app-update-android:1.0.0'
     implementation 'com.github.softm:hannun-admob-android:1.0.5'
 }
