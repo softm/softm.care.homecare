@@ -13,6 +13,7 @@ import android.webkit.*;
 import android.view.View;
 import android.widget.*;
 import org.json.JSONObject; // SOFTM-APP-SHARE 날짜:20261007 : 웹 공유의 제목과 URL을 안전하게 분리
+import softm.hannun.review.HannunInAppReviewManager;
 import softm.hannun.update.HannunInAppUpdateManager;
 import softm.hannun.ads.HannunAdConfig;
 import softm.hannun.ads.HannunAds;
@@ -29,11 +30,13 @@ public class MainActivity extends Activity {
     private HannunAds ads;
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
+    private HannunInAppReviewManager appReviewer;
     private HannunInAppUpdateManager appUpdater;
     private static final String HOME = "https://homecare.designboard.net/";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        appReviewer = new HannunInAppReviewManager(this);
         appUpdater = new HannunInAppUpdateManager(this, null);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -261,9 +264,10 @@ public class MainActivity extends Activity {
         if (appUpdater.onActivityResult(requestCode, resultCode)) return;
         super.onActivityResult(requestCode, resultCode, data);
     }
-    @Override protected void onPause() { ads.onPause(); appUpdater.onPause(); web.onPause(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); appUpdater.onResume(); if (web != null) web.onResume(); ads.onResume(); }
+    @Override protected void onPause() { ads.onPause(); appReviewer.onPause(); appUpdater.onPause(); web.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); appUpdater.onResume(); appReviewer.onResume(); if (web != null) web.onResume(); ads.onResume(); }
     @Override protected void onDestroy() {
+        appReviewer.destroy();
         appUpdater.destroy();
         if (locationCallback != null) locationCallback.invoke(locationOrigin, false, false);
         ads.destroy();
