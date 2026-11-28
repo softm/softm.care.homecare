@@ -38,13 +38,15 @@ jobs:
           echo '7d7a15b6659180f427528c3684d892902e157cbda88a4c0cd7588507c94ecf62  '"$RUNNER_TEMP/softm.keystore.jks" | sha256sum --check
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$RUNNER_TEMP/softm.keystore.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > signing.properties
-      - name: Build signed AAB
-        run: gradle :app:bundleRelease
+      - name: Build signed release artifacts
+        run: gradle :app:assembleRelease :app:bundleRelease
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: homecare-release-aab
-          path: app/build/outputs/bundle/release/app-release.aab
+          name: homecare-release-artifacts
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
           retention-days: 1
       - name: Upload to Google Play internal track
         uses: r0adkll/upload-google-play@v1
