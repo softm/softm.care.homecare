@@ -1,0 +1,52 @@
+name: Promote Play Release to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Existing internal-track version code
+        required: true
+        default: '12'
+      version_name:
+        description: Existing release version name
+        required: true
+        default: '1.0.10'
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: play-internal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install fastlane
+        run: gem install fastlane --no-document
+      - name: Restore Play service account
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          test -n "$PLAY_SERVICE_ACCOUNT_JSON"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play-service-account.json"
+      - name: Promote verified internal release to production
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          fastlane supply \
+            --json_key "$RUNNER_TEMP/play-service-account.json" \
+            --package_name net.softm.care.homecare \
+            --track internal \
+            --track_promote_to production \
+            --track_promote_force \
+            --version_code "$VERSION_CODE" \
+            --version_name "$VERSION_NAME" \
+            --track_promote_release_status completed \
+            --skip_upload_metadata \
+            --skip_upload_changelogs \
+            --skip_upload_images \
+            --skip_upload_screenshots
