@@ -12,6 +12,9 @@ import android.os.SystemClock;
 import android.webkit.*;
 import android.view.View;
 import android.widget.*;
+import com.google.android.ump.ConsentInformation;
+import com.google.android.ump.UserMessagingPlatform;
+import com.kakao.adfit.AdFitSdk;
 import org.json.JSONObject; // SOFTM-APP-SHARE 날짜:20261007 : 웹 공유의 제목과 URL을 안전하게 분리
 import softm.hannun.review.HannunInAppReviewManager;
 import softm.hannun.update.HannunInAppUpdateManager;
@@ -28,6 +31,9 @@ public class MainActivity extends Activity {
     private int loadGeneration;
     private long firstLoadStartedAt;
     private HannunAds ads;
+    private boolean welcomeAdFitRegistered;
+    private boolean welcomeAdFitOpen;
+    private boolean resumed;
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
     private HannunInAppReviewManager appReviewer;
@@ -125,19 +131,32 @@ public class MainActivity extends Activity {
         setContentView(root);
         WebSettings settings = web.getSettings();
         // SOFTM-NATIVE-ADS 날짜:20261129 : 첫 문서 요청부터 웹 광고가 네이티브 광고 지면과 겹치지 않도록 식별한다.
-        settings.setUserAgentString(settings.getUserAgentString() + " AdMobNative/1");
         settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
         settings.setGeolocationEnabled(true);
         settings.setAllowFileAccess(false); settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        // The map checks this capability and asks the host before loading the welcome placement.
+        try {
+            welcomeAdFitRegistered = AdFitSdk.register(web);
+        } catch (RuntimeException failure) {
+            android.util.Log.w("HomecareWeb", "Welcome AdFit registration unavailable");
+        }
+        settings.setUserAgentString(settings.getUserAgentString() + " AdMobNative/1"
+            + (welcomeAdFitRegistered ? " DolbomWelcomeAdFit/1" : ""));
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (!request.isForMainFrame() && welcomeAdFitOpen && "https".equals(request.getUrl().getScheme())) return false;
+                if (request.isForMainFrame()) closeWelcomeAdFit();
                 return route(request.getUrl());
             }
-            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return route(Uri.parse(url)); }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                closeWelcomeAdFit();
+                return route(Uri.parse(url));
+            }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                closeWelcomeAdFit();
                 mainFrameFailed = false;
                 loadGeneration += 1;
                 if (!firstContentShown) firstLoadStartedAt = SystemClock.uptimeMillis();
@@ -202,6 +221,17 @@ public class MainActivity extends Activity {
             /** SOFTM-MEMBERS END */
             /** SOFTM-APP-SHARE START 날짜:20261007 : 공식 페이지의 링크만 Android 공유 본문으로 전달 */
             @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                if ("DOLBOM_WELCOME_ADFIT".equals(message)) {
+                    if (isWelcomeMapUrl(url) && isWelcomeMapUrl(view.getUrl())) {
+                        if ("open".equals(defaultValue)) {
+                            result.confirm(openWelcomeAdFit());
+                            return true;
+                        }
+                        if ("close".equals(defaultValue)) closeWelcomeAdFit();
+                    }
+                    result.confirm("off");
+                    return true;
+                }
                 if ("SOFTM_SAVE_FILE".equals(message) || "SOFTM_PRINT".equals(message)) {
                     if (!trusted(Uri.parse(url)) || view.getUrl() == null || !trusted(Uri.parse(view.getUrl()))) { result.cancel(); return true; }
                     if ("SOFTM_SAVE_FILE".equals(message)) { saveDocument(defaultValue, result); return true; }
@@ -293,6 +323,39 @@ public class MainActivity extends Activity {
         return "https".equals(uri.getScheme()) && officialHost
             && (uri.getPort() == -1 || uri.getPort() == 443);
     }
+    private boolean isWelcomeMapUrl(String url) {
+        if (url == null) return false;
+        Uri uri = Uri.parse(url);
+        String path = uri.getPath();
+        return trusted(uri) && (path == null || path.isEmpty() || "/".equals(path) || "/index.html".equals(path));
+    }
+    private String openWelcomeAdFit() {
+        if (!welcomeAdFitRegistered || mainFrameFailed || isFinishing() || isDestroyed()) return "off";
+        if (!resumed) return "pending";
+        ConsentInformation consent = UserMessagingPlatform.getConsentInformation(this);
+        String permission = welcomeAdPermission(consent.getConsentStatus(), consent.getPrivacyOptionsRequirementStatus(), consent.canRequestAds());
+        if (!"ready".equals(permission)) {
+            closeWelcomeAdFit();
+            return permission;
+        }
+        if (!welcomeAdFitOpen) {
+            CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+            welcomeAdFitOpen = true;
+        }
+        return "ready";
+    }
+    static String welcomeAdPermission(int status, ConsentInformation.PrivacyOptionsRequirementStatus privacyOptions, boolean canRequestAds) {
+        if (status == ConsentInformation.ConsentStatus.UNKNOWN
+            || privacyOptions == ConsentInformation.PrivacyOptionsRequirementStatus.UNKNOWN) return "pending";
+        // A completed Google consent form alone does not establish consent for Kakao.
+        return canRequestAds && status == ConsentInformation.ConsentStatus.NOT_REQUIRED
+            && privacyOptions == ConsentInformation.PrivacyOptionsRequirementStatus.NOT_REQUIRED ? "ready" : "off";
+    }
+    private void closeWelcomeAdFit() {
+        if (!welcomeAdFitOpen) return;
+        welcomeAdFitOpen = false;
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+    }
     private boolean route(Uri uri) {
         if (trusted(uri)) return false;
         String scheme = uri.getScheme();
@@ -332,6 +395,7 @@ public class MainActivity extends Activity {
         );
     }
     private void showError() {
+        closeWelcomeAdFit();
         mainFrameFailed = true;
         loadGeneration += 1;
         landing.setVisibility(View.GONE);
@@ -405,9 +469,10 @@ public class MainActivity extends Activity {
         if (appUpdater.onActivityResult(requestCode, resultCode)) return;
         super.onActivityResult(requestCode, resultCode, data);
     }
-    @Override protected void onPause() { ads.onPause(); appReviewer.onPause(); appUpdater.onPause(); web.onPause(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); appUpdater.onResume(); appReviewer.onResume(); if (web != null) web.onResume(); ads.onResume(); }
+    @Override protected void onPause() { resumed = false; closeWelcomeAdFit(); ads.onPause(); appReviewer.onPause(); appUpdater.onPause(); web.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); resumed = true; appUpdater.onResume(); appReviewer.onResume(); if (web != null) web.onResume(); ads.onResume(); }
     @Override protected void onDestroy() {
+        closeWelcomeAdFit();
         appReviewer.destroy();
         if (fileSaveResult != null) { fileSaveResult.cancel(); fileSaveResult = null; fileSaveBytes = null; fileSaveOrigin = null; }
         if (documentCallback != null) { documentCallback.onReceiveValue(null); documentCallback = null; }
