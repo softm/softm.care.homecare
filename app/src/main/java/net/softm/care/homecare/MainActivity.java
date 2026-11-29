@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
         } catch (RuntimeException failure) {
             android.util.Log.w("HomecareWeb", "Welcome AdFit registration unavailable");
         }
-        settings.setUserAgentString(settings.getUserAgentString() + " AdMobNative/1"
+        settings.setUserAgentString(settings.getUserAgentString() + " AdMobNative/1 DolbomApp/" + BuildConfig.VERSION_CODE
             + (welcomeAdFitRegistered ? " DolbomWelcomeAdFit/1" : ""));
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -229,6 +229,10 @@ public class MainActivity extends Activity {
             @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
                 if ("DOLBOM_WELCOME_ADFIT".equals(message)) {
                     if (isWelcomeMapUrl(url) && isWelcomeMapUrl(view.getUrl())) {
+                        if ("status".equals(defaultValue)) {
+                            result.confirm(welcomeAdStatus());
+                            return true;
+                        }
                         if ("open".equals(defaultValue)) {
                             result.confirm(openWelcomeAdFit());
                             return true;
@@ -338,8 +342,7 @@ public class MainActivity extends Activity {
     private String openWelcomeAdFit() {
         if (!welcomeAdFitRegistered || mainFrameFailed || isFinishing() || isDestroyed()) return "off";
         if (!resumed) return "pending";
-        ConsentInformation consent = UserMessagingPlatform.getConsentInformation(this);
-        String permission = welcomeAdPermission(consent.getConsentStatus(), consent.getPrivacyOptionsRequirementStatus(), consent.canRequestAds());
+        String permission = currentWelcomeAdPermission();
         if (!"ready".equals(permission)) {
             closeWelcomeAdFit();
             return permission;
@@ -350,6 +353,23 @@ public class MainActivity extends Activity {
         }
         return "ready";
     }
+    private String currentWelcomeAdPermission() {
+        ConsentInformation consent = UserMessagingPlatform.getConsentInformation(this);
+        return welcomeAdPermission(consent.getConsentStatus(), consent.getPrivacyOptionsRequirementStatus(), consent.canRequestAds());
+    }
+
+    private String welcomeAdStatus() {
+        String prefix = "진단: 돌봄한눈 " + BuildConfig.VERSION_NAME + " · ";
+        if (!welcomeAdFitRegistered) return prefix + "카카오 광고 연결 실패";
+        if (mainFrameFailed || isFinishing() || isDestroyed()) return prefix + "지도 연결 중단";
+        if (!resumed) return prefix + "앱 화면 표시 대기";
+        switch (currentWelcomeAdPermission()) {
+            case "ready": return prefix + "카카오 광고 요청 가능";
+            case "pending": return prefix + "광고 개인정보 설정 확인 중";
+            default: return prefix + "현재 개인정보 설정으로 카카오 광고 요청 중지";
+        }
+    }
+
     static String welcomeAdPermission(int status, ConsentInformation.PrivacyOptionsRequirementStatus privacyOptions, boolean canRequestAds) {
         if (status == ConsentInformation.ConsentStatus.UNKNOWN
             || privacyOptions == ConsentInformation.PrivacyOptionsRequirementStatus.UNKNOWN) return "pending";
