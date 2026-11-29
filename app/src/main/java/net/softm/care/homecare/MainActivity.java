@@ -147,7 +147,13 @@ public class MainActivity extends Activity {
             + (welcomeAdFitRegistered ? " DolbomWelcomeAdFit/1" : ""));
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (!request.isForMainFrame() && welcomeAdFitOpen && "https".equals(request.getUrl().getScheme())) return false;
+                if (!request.isForMainFrame() && welcomeAdFitOpen) {
+                    Uri frame = request.getUrl();
+                    String host = frame.getHost();
+                    boolean adFrame = "https".equals(frame.getScheme()) && (frame.getPort() == -1 || frame.getPort() == 443)
+                        && ("display.ad.daum.net".equals(host) || "serv.ds.kakao.com".equals(host) || "t1.kakaocdn.net".equals(host));
+                    return !trusted(frame) && !adFrame;
+                }
                 if (request.isForMainFrame()) closeWelcomeAdFit();
                 return route(request.getUrl());
             }
