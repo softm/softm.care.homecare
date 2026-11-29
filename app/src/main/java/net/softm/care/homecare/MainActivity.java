@@ -124,6 +124,8 @@ public class MainActivity extends Activity {
         root.addView(adSection, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         WebSettings settings = web.getSettings();
+        // SOFTM-NATIVE-ADS 날짜:20261129 : 첫 문서 요청부터 웹 광고가 네이티브 광고 지면과 겹치지 않도록 식별한다.
+        settings.setUserAgentString(settings.getUserAgentString() + " AdMobNative/1");
         settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
         settings.setGeolocationEnabled(true);
         settings.setAllowFileAccess(false); settings.setAllowContentAccess(false);
