@@ -272,13 +272,13 @@ public class MainActivity extends Activity {
 
     /** SOFTM-MEMBERS START 날짜:20261120 : 파일 내용·쿠키를 외부 URL에 보내지 않고 사용자가 고른 문서 위치에만 저장 */
     private void saveDocument(String encoded, JsPromptResult result) {
-        if (fileSaveResult != null || encoded == null || encoded.length() > 14 * 1024 * 1024) { result.cancel(); return; }
+        if (fileSaveResult != null || encoded == null || encoded.length() > 35 * 1024 * 1024) { result.cancel(); return; }
         try {
             JSONObject file = new JSONObject(encoded);
             String mime = file.getString("type");
-            if (!java.util.Arrays.asList("application/pdf", "image/jpeg", "image/png", "image/webp", "text/csv").contains(mime)) throw new IllegalArgumentException();
+            if (!java.util.Arrays.asList("application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "image/jpeg", "image/png", "image/webp", "text/csv").contains(mime)) throw new IllegalArgumentException();
             byte[] bytes = android.util.Base64.decode(file.getString("base64"), android.util.Base64.DEFAULT);
-            if (bytes.length > 10 * 1024 * 1024) throw new IllegalArgumentException();
+            if (bytes.length > 25 * 1024 * 1024) throw new IllegalArgumentException();
             String name = file.getString("name").replaceAll("[\\\\/\\p{Cntrl}]", "_").trim();
             if (name.isEmpty() || name.length() > 120) throw new IllegalArgumentException();
             Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT);
