@@ -6,13 +6,15 @@ if (signingFile.exists()) {
 }
 android {
     namespace 'net.softm.care.homecare'
+    testBuildType project.hasProperty('releaseVerification') ? 'release' : 'debug'
     compileSdk 36
     defaultConfig {
         applicationId 'net.softm.care.homecare'
+        testInstrumentationRunner 'net.softm.care.homecare.ConsultationNotificationSmoke'
         minSdk 24 // SOFTM-PLAY-PROTECTION 날짜:20261007 : 활성화된 Play 자동 보호의 최소 SDK 요구 충족
         targetSdk 36
-        versionCode 12
-        versionName '1.0.10'
+        versionCode 15
+        versionName '1.0.13'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
     signingConfigs {
