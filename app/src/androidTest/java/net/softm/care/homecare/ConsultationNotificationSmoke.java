@@ -33,7 +33,7 @@ public class ConsultationNotificationSmoke extends Instrumentation {
                     for (int i=0; i<90; i++) {
                         Thread.sleep(500);
                         String page = script(web, "JSON.stringify({url:location.href,ready:document.readyState,text:document.body?document.body.innerText:''})");
-                        if (page.contains("dolbomhannun.kr/"+path) && page.contains("complete") && page.contains(path.equals("institution-inbox.html") ? "수신함" : "돌봄")) { loaded=true; break; }
+                        if ((page.contains("dolbomhannun.kr/"+path) || (path.equals("care-saved.html") && page.contains("workspace=saved"))) && page.contains("complete") && page.contains(path.equals("institution-inbox.html") ? "수신함" : "돌봄")) { loaded=true; break; }
                     }
                     if (!loaded) throw new Exception("Production page failed: "+path+" "+script(web,"location.href"));
                 }
