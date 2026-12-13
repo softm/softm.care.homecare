@@ -17,11 +17,12 @@ import softm.hannun.review.HannunInAppReviewManager;
 import softm.hannun.update.HannunInAppUpdateManager;
 import softm.hannun.ads.HannunAdConfig;
 import softm.hannun.ads.HannunAds;
+import softm.hannun.ui.HannunOfflineView;
 
 public class MainActivity extends Activity {
     private WebView web;
     private ProgressBar progress;
-    private LinearLayout error;
+    private View error;
     private LinearLayout landing;
     private boolean firstContentShown;
     private boolean mainFrameFailed;
@@ -30,8 +31,8 @@ public class MainActivity extends Activity {
     private HannunAds ads;
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
-    private HannunInAppReviewManager appReviewer;
     private HannunInAppUpdateManager appUpdater;
+    private HannunInAppReviewManager appReviewer;
     private static final String HOME = "https://dolbomhannun.kr/";
     private static final String PRIMARY_HOST = "dolbomhannun.kr";
     private static final String LEGACY_HOST = "homecare.designboard.net";
@@ -51,14 +52,15 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (web != null && intent.getBooleanExtra(ConsultationNotifications.OPEN_INBOX, false)) { web.loadUrl(HOME + "institution-inbox.html"); return; }
         if (web != null && authReturn(intent.getData())) web.loadUrl(intent.getData().toString());
     }
     /** SOFTM-MEMBERS END */
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        appReviewer = new HannunInAppReviewManager(this);
         appUpdater = new HannunInAppUpdateManager(this, null);
+        appReviewer = new HannunInAppReviewManager(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xfff6f8f7);
@@ -108,13 +110,14 @@ public class MainActivity extends Activity {
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         content.addView(landing, new FrameLayout.LayoutParams(-1, -1));
 
-        error = new LinearLayout(this); error.setOrientation(LinearLayout.VERTICAL);
-        error.setPadding(24, 48, 24, 24);
-        TextView message = new TextView(this);
-        message.setText("페이지에 연결할 수 없습니다.\n인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
-        message.setTextSize(18); error.addView(message);
-        Button retry = new Button(this); retry.setText("다시 시도");
-        retry.setOnClickListener(v -> retry()); error.addView(retry);
+        error = new HannunOfflineView(
+            this,
+            "돌봄한눈",
+            R.drawable.dolbom_brand,
+            0xff1f5d4f,
+            0xfff3f8f5,
+            this::retry
+        );
         content.addView(error, new FrameLayout.LayoutParams(-1, -1)); error.setVisibility(View.GONE);
         web = new WebView(this);
         web.setBackgroundColor(Color.TRANSPARENT);
@@ -124,7 +127,7 @@ public class MainActivity extends Activity {
         root.addView(adSection, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         WebSettings settings = web.getSettings();
-        // SOFTM-NATIVE-ADS 날짜:20261129 : 첫 문서 요청부터 웹 광고가 네이티브 광고 지면과 겹치지 않도록 식별한다.
+        // 첫 요청부터 네이티브 광고 지면을 식별합니다.
         settings.setUserAgentString(settings.getUserAgentString() + " AdMobNative/1");
         settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
         settings.setGeolocationEnabled(true);
@@ -154,6 +157,7 @@ public class MainActivity extends Activity {
                 progress.setVisibility(View.GONE);
                 if (mainFrameFailed || !trusted(Uri.parse(url))) return;
                 waitForFirstContent(loadGeneration, 0);
+                view.evaluateJavascript("window.hannunConsultationNotification=function(data){return window.prompt('SOFTM_CONSULTATION_NOTIFICATION',JSON.stringify(data));};", null);
                 view.evaluateJavascript("window.hannunSaveFile=function(data){return window.prompt('SOFTM_SAVE_FILE',JSON.stringify(data))==='saved';};window.print=function(){window.prompt('SOFTM_PRINT','');};", null); // SOFTM-MEMBERS 날짜:20261120 : 인증된 증빙·상담 CSV와 인쇄를 Android 시스템 창으로 연결
                 view.evaluateJavascript("(function(){if(navigator.share)return;Object.defineProperty(navigator,'share',{configurable:true,value:function(data){return new Promise(function(resolve,reject){if(!data||!data.url){reject(new TypeError('공유 링크가 없습니다.'));return;}var result=window.prompt('SOFTM_SHARE_LINK',JSON.stringify({title:String(data.title||''),url:String(data.url)}));if(result==='shared')resolve();else reject(new Error('공유창을 열지 못했습니다.'));});}});})()", null);
             }
@@ -202,6 +206,10 @@ public class MainActivity extends Activity {
             /** SOFTM-MEMBERS END */
             /** SOFTM-APP-SHARE START 날짜:20261007 : 공식 페이지의 링크만 Android 공유 본문으로 전달 */
             @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                if ("SOFTM_CONSULTATION_NOTIFICATION".equals(message)) {
+                    if (!trusted(Uri.parse(url)) || view.getUrl() == null || !trusted(Uri.parse(view.getUrl()))) { result.cancel(); return true; }
+                    ConsultationNotifications.handle(MainActivity.this, defaultValue, result); return true;
+                }
                 if ("SOFTM_SAVE_FILE".equals(message) || "SOFTM_PRINT".equals(message)) {
                     if (!trusted(Uri.parse(url)) || view.getUrl() == null || !trusted(Uri.parse(view.getUrl()))) { result.cancel(); return true; }
                     if ("SOFTM_SAVE_FILE".equals(message)) { saveDocument(defaultValue, result); return true; }
@@ -250,7 +258,8 @@ public class MainActivity extends Activity {
         if (state == null || web.restoreState(state) == null) {
             web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
             Uri incoming = getIntent().getData();
-            web.loadUrl(authReturn(incoming) ? incoming.toString() : HOME, java.util.Collections.singletonMap("Cache-Control", "no-cache")); // SOFTM-MEMBERS 날짜:20261120 : 콜드 복귀에서도 코드 검증은 웹의 원래 PKCE 정보로 수행
+            if (getIntent().getBooleanExtra(ConsultationNotifications.OPEN_INBOX, false)) incoming = Uri.parse(HOME + "institution-inbox.html");
+            web.loadUrl((authReturn(incoming) || getIntent().getBooleanExtra(ConsultationNotifications.OPEN_INBOX, false)) ? incoming.toString() : HOME, java.util.Collections.singletonMap("Cache-Control", "no-cache")); // SOFTM-MEMBERS 날짜:20261120 : 콜드 복귀에서도 코드 검증은 웹의 원래 PKCE 정보로 수행
         }
         ads = new HannunAds(this, adSection, new HannunAdConfig(
             getString(R.string.admob_native_ad_unit_id), null,
@@ -350,6 +359,10 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == ConsultationNotifications.PERMISSION_REQUEST && web != null && web.getUrl() != null && trusted(Uri.parse(web.getUrl()))) {
+            boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('care:notification-permission',{detail:{granted:" + granted + "}}));", null);
+        }
         if (code == 10 && locationCallback != null) {
             boolean allowed = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
             locationCallback.invoke(locationOrigin, allowed, false); locationCallback = null;
