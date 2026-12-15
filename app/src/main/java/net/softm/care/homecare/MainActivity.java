@@ -301,6 +301,8 @@ public class MainActivity extends Activity {
     /** SOFTM-ADMOB-INTERSTITIAL END */
 
     /** SOFTM-MEMBERS START 날짜:20261120 : 파일 내용·쿠키를 외부 URL에 보내지 않고 사용자가 고른 문서 위치에만 저장 */
+    private boolean shareSavedReport;
+    private String shareSavedMime;
     private void saveDocument(String encoded, JsPromptResult result) {
         if (fileSaveResult != null || encoded == null || encoded.length() > 35 * 1024 * 1024) { result.cancel(); return; }
         try {
@@ -316,6 +318,7 @@ public class MainActivity extends Activity {
             save.setType(mime);
             save.putExtra(Intent.EXTRA_TITLE, name);
             save.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            shareSavedReport = file.optBoolean("share", false); shareSavedMime = mime;
             fileSaveResult = result; fileSaveBytes = bytes; fileSaveOrigin = web.getUrl();
             startActivityForResult(save, SAVE_DOCUMENT_REQUEST);
         } catch (Exception failure) {
@@ -432,7 +435,21 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (fileSaveResult != result) return;
                     fileSaveResult = null; fileSaveOrigin = null;
-                    if (completed) result.confirm("saved");
+                    if (completed) {
+                        result.confirm("saved");
+                        if (shareSavedReport) {
+                            try {
+                                Intent share = new Intent(Intent.ACTION_SEND);
+                                share.setType(shareSavedMime);
+                                share.putExtra(Intent.EXTRA_STREAM, destination);
+                                share.setClipData(android.content.ClipData.newRawUri("report", destination));
+                                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                startActivity(Intent.createChooser(share, "보고서 공유"));
+                            } catch (Exception failure) {
+                                Toast.makeText(this, "저장 완료. 공유 창을 열지 못했습니다.", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    }
                     else { result.cancel(); Toast.makeText(this, "파일을 저장하지 못했습니다. 다시 시도해 주세요.", Toast.LENGTH_SHORT).show(); }
                 });
             }, "homecare-document-save").start();
