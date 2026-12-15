@@ -13,7 +13,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public class ConsultationNotificationSmoke extends Instrumentation {
     private boolean denied;
     private boolean live;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); denied = "true".equals(args.getString("denied")); live = "true".equals(args.getString("live")); start(); }
+    private boolean dial;
+    @Override public void onCreate(Bundle args) { super.onCreate(args); dial = "true".equals(args.getString("dial")); denied = "true".equals(args.getString("denied")); live = "true".equals(args.getString("live")); start(); }
     private String script(WebView web, String js) throws Exception {
         CountDownLatch done = new CountDownLatch(1); AtomicReference<String> value = new AtomicReference<>("");
         runOnMainSync(() -> web.evaluateJavascript(js, result -> { value.set(result); done.countDown(); }));
@@ -25,6 +26,20 @@ public class ConsultationNotificationSmoke extends Instrumentation {
             Intent launch = new Intent(getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity = startActivitySync(launch);
             Field field = MainActivity.class.getDeclaredField("web"); field.setAccessible(true); WebView web = (WebView)field.get(activity);
+            if (dial) {
+                java.lang.reflect.Method route = MainActivity.class.getDeclaredMethod("route", android.net.Uri.class);
+                route.setAccessible(true);
+                Activity current = activity;
+                AtomicReference<Throwable> failure = new AtomicReference<>();
+                runOnMainSync(() -> {
+                    try { route.invoke(current, android.net.Uri.parse("tel:%30%33%32-348-6321")); }
+                    catch (Throwable error) { failure.set(error); }
+                });
+                if (failure.get() != null) throw new Exception(failure.get());
+                Thread.sleep(1500);
+                report.putString("result", "PASS: release route launched dialer; verify displayed 0323486321 via UI capture");
+                finish(Activity.RESULT_OK, report); return;
+            }
             if (live) {
                 String[] paths = {"", "institution-inbox.html", "care-saved.html", ""};
                 for (String path : paths) {

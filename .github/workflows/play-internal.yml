@@ -2,6 +2,11 @@ name: Signed Release Build
 
 on:
   workflow_dispatch:
+    inputs:
+      upload_play:
+        description: Upload to Play internal track
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -54,9 +59,11 @@ jobs:
           sha256sum app/build/outputs/apk/release/app-release.apk app/build/outputs/bundle/release/app-release.aab
           echo "Source commit: $GITHUB_SHA"
       - uses: ruby/setup-ruby@v1
+        if: ${{ inputs.upload_play }}
         with:
           ruby-version: '3.3'
       - name: Upload verified bundle to Play internal track
+        if: ${{ inputs.upload_play }}
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |

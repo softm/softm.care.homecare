@@ -306,13 +306,22 @@ public class MainActivity extends Activity {
         if (trusted(uri)) return false;
         String scheme = uri.getScheme();
         Intent intent;
-        if ("tel".equals(scheme)) intent = new Intent(Intent.ACTION_DIAL, uri);
+        if ("tel".equalsIgnoreCase(scheme)) {
+            // Rebuild the URI: OEM dialers may not accept formatting or tel:// links.
+            String number = DialNumber.normalize(uri.getSchemeSpecificPart());
+            if (number == null || uri.getFragment() != null) {
+                Toast.makeText(this, "전화번호를 확인할 수 없습니다. 기관 연락처를 확인해 주세요.", Toast.LENGTH_LONG).show();
+                return true;
+            }
+            intent = new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null));
+        }
         else if ("https".equals(scheme) || "http".equals(scheme) || "mailto".equals(scheme) || "geo".equals(scheme)
                 || "kakaomap".equals(scheme) || "nmap".equals(scheme) || "tmap".equals(scheme)) {
             intent = new Intent(Intent.ACTION_VIEW, uri); intent.addCategory(Intent.CATEGORY_BROWSABLE);
         } else { Toast.makeText(this, "지원하지 않는 링크입니다.", Toast.LENGTH_SHORT).show(); return true; }
         try { startActivity(intent); }
         catch (ActivityNotFoundException e) { Toast.makeText(this, "연결할 앱이 설치되어 있지 않습니다.", Toast.LENGTH_LONG).show(); }
+        catch (SecurityException e) { Toast.makeText(this, "전화 또는 외부 앱 실행이 제한되어 있습니다.", Toast.LENGTH_LONG).show(); }
         return true;
     }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
