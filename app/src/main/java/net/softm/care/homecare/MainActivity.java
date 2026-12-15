@@ -317,7 +317,7 @@ public class MainActivity extends Activity {
             save.addCategory(Intent.CATEGORY_OPENABLE);
             save.setType(mime);
             save.putExtra(Intent.EXTRA_TITLE, name);
-            save.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            save.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             shareSavedReport = file.optBoolean("share", false); shareSavedMime = mime;
             fileSaveResult = result; fileSaveBytes = bytes; fileSaveOrigin = web.getUrl();
             startActivityForResult(save, SAVE_DOCUMENT_REQUEST);
@@ -434,13 +434,16 @@ public class MainActivity extends Activity {
                 final boolean completed = saved;
                 runOnUiThread(() -> {
                     if (fileSaveResult != result) return;
+                    final boolean shouldShare = shareSavedReport;
+                    final String savedMime = shareSavedMime;
+                    shareSavedReport = false; shareSavedMime = null;
                     fileSaveResult = null; fileSaveOrigin = null;
                     if (completed) {
                         result.confirm("saved");
-                        if (shareSavedReport) {
+                        if (shouldShare) {
                             try {
                                 Intent share = new Intent(Intent.ACTION_SEND);
-                                share.setType(shareSavedMime);
+                                share.setType(savedMime);
                                 share.putExtra(Intent.EXTRA_STREAM, destination);
                                 share.setClipData(android.content.ClipData.newRawUri("report", destination));
                                 share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
