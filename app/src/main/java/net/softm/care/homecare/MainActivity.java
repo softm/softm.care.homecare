@@ -135,6 +135,36 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.setDownloadListener((url, agent, disposition, mime, length) -> {
+            if (web.getUrl() == null || !trusted(Uri.parse(web.getUrl())) || url == null) return;
+            if (url.startsWith("blob:")) {
+                if (!trusted(Uri.parse(url.substring(5)))) return;
+                String name = URLUtil.guessFileName(url, disposition, mime);
+                web.evaluateJavascript("(async function(){try{const r=await fetch(" + JSONObject.quote(url)
+                    + ");const b=await r.blob();const m=await import('/care-member-api.mjs');await m.saveBlob(b,"
+                    + JSONObject.quote(name) + ");}catch(e){alert('파일을 저장하지 못했습니다.');}})()", null);
+                return;
+            }
+            Uri uri = Uri.parse(url);
+            if (!trusted(uri)) { route(uri); return; }
+            try {
+                android.app.DownloadManager.Request request = new android.app.DownloadManager.Request(uri);
+                String name = URLUtil.guessFileName(url, disposition, mime);
+                request.setTitle(name);
+                if (mime != null && !mime.isEmpty()) request.setMimeType(mime);
+                if (agent != null) request.addRequestHeader("User-Agent", agent);
+                String cookie = CookieManager.getInstance().getCookie(url);
+                if (cookie != null) request.addRequestHeader("Cookie", cookie);
+                request.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name);
+                }
+                ((android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
+                Toast.makeText(this, "다운로드를 시작합니다.", Toast.LENGTH_SHORT).show();
+            } catch (Exception failure) {
+                Toast.makeText(this, "다운로드를 시작하지 못했습니다.", Toast.LENGTH_SHORT).show();
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return route(request.getUrl());
