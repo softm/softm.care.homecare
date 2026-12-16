@@ -13,8 +13,8 @@ android {
         testInstrumentationRunner 'net.softm.care.homecare.ConsultationNotificationSmoke'
         minSdk 24 // SOFTM-PLAY-PROTECTION 날짜:20261007 : 활성화된 Play 자동 보호의 최소 SDK 요구 충족
         targetSdk 36
-        versionCode 17
-        versionName '1.0.15'
+        versionCode 18
+        versionName '1.0.16'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
     signingConfigs {

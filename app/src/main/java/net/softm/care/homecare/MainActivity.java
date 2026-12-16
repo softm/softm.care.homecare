@@ -135,6 +135,36 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.setDownloadListener((url, agent, disposition, mime, length) -> {
+            if (web.getUrl() == null || !trusted(Uri.parse(web.getUrl())) || url == null) return;
+            if (url.startsWith("blob:")) {
+                if (!trusted(Uri.parse(url.substring(5)))) return;
+                String name = URLUtil.guessFileName(url, disposition, mime);
+                web.evaluateJavascript("(async function(){try{const r=await fetch(" + JSONObject.quote(url)
+                    + ");const b=await r.blob();const m=await import('/care-member-api.mjs');await m.saveBlob(b,"
+                    + JSONObject.quote(name) + ");}catch(e){alert('파일을 저장하지 못했습니다.');}})()", null);
+                return;
+            }
+            Uri uri = Uri.parse(url);
+            if (!trusted(uri)) { route(uri); return; }
+            try {
+                android.app.DownloadManager.Request request = new android.app.DownloadManager.Request(uri);
+                String name = URLUtil.guessFileName(url, disposition, mime);
+                request.setTitle(name);
+                if (mime != null && !mime.isEmpty()) request.setMimeType(mime);
+                if (agent != null) request.addRequestHeader("User-Agent", agent);
+                String cookie = CookieManager.getInstance().getCookie(url);
+                if (cookie != null) request.addRequestHeader("Cookie", cookie);
+                request.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name);
+                }
+                ((android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
+                Toast.makeText(this, "다운로드를 시작합니다.", Toast.LENGTH_SHORT).show();
+            } catch (Exception failure) {
+                Toast.makeText(this, "다운로드를 시작하지 못했습니다.", Toast.LENGTH_SHORT).show();
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return route(request.getUrl());
@@ -271,6 +301,8 @@ public class MainActivity extends Activity {
     /** SOFTM-ADMOB-INTERSTITIAL END */
 
     /** SOFTM-MEMBERS START 날짜:20261120 : 파일 내용·쿠키를 외부 URL에 보내지 않고 사용자가 고른 문서 위치에만 저장 */
+    private boolean shareSavedReport;
+    private String shareSavedMime;
     private void saveDocument(String encoded, JsPromptResult result) {
         if (fileSaveResult != null || encoded == null || encoded.length() > 35 * 1024 * 1024) { result.cancel(); return; }
         try {
@@ -285,7 +317,8 @@ public class MainActivity extends Activity {
             save.addCategory(Intent.CATEGORY_OPENABLE);
             save.setType(mime);
             save.putExtra(Intent.EXTRA_TITLE, name);
-            save.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            save.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            shareSavedReport = file.optBoolean("share", false); shareSavedMime = mime;
             fileSaveResult = result; fileSaveBytes = bytes; fileSaveOrigin = web.getUrl();
             startActivityForResult(save, SAVE_DOCUMENT_REQUEST);
         } catch (Exception failure) {
@@ -401,8 +434,25 @@ public class MainActivity extends Activity {
                 final boolean completed = saved;
                 runOnUiThread(() -> {
                     if (fileSaveResult != result) return;
+                    final boolean shouldShare = shareSavedReport;
+                    final String savedMime = shareSavedMime;
+                    shareSavedReport = false; shareSavedMime = null;
                     fileSaveResult = null; fileSaveOrigin = null;
-                    if (completed) result.confirm("saved");
+                    if (completed) {
+                        result.confirm("saved");
+                        if (shouldShare) {
+                            try {
+                                Intent share = new Intent(Intent.ACTION_SEND);
+                                share.setType(savedMime);
+                                share.putExtra(Intent.EXTRA_STREAM, destination);
+                                share.setClipData(android.content.ClipData.newRawUri("report", destination));
+                                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                startActivity(Intent.createChooser(share, "보고서 공유"));
+                            } catch (Exception failure) {
+                                Toast.makeText(this, "저장 완료. 공유 창을 열지 못했습니다.", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    }
                     else { result.cancel(); Toast.makeText(this, "파일을 저장하지 못했습니다. 다시 시도해 주세요.", Toast.LENGTH_SHORT).show(); }
                 });
             }, "homecare-document-save").start();
