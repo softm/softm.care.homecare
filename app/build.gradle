@@ -38,7 +38,7 @@ android {
 dependencies {
     implementation 'com.github.softm:hannun-in-app-review-android:1.0.0'
     implementation 'com.github.softm:hannun-in-app-update-android:1.0.0'
-    implementation 'com.github.softm:hannun-admob-android:1.0.5'
+    implementation 'com.github.softm:hannun-admob-android:ac0b6e075c7810fa94dc17208f474187d47ea6dc'
 }
 
 // 서명 설정 누락 시 미서명 산출물을 배포하지 않도록 중단합니다.
