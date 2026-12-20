@@ -402,14 +402,12 @@ public class MainActivity extends Activity {
             map.setPackage(NAVER_MAP_PACKAGE);
             if (openExternal(map)) return true;
 
-            // The web supplies a destination-specific fallback. Only known HTTPS map hosts are allowed.
-            String fallback = parsed.getStringExtra("browser_fallback_url");
-            Uri webMap = fallback == null ? null : Uri.parse(fallback);
-            if (webMap == null || !"https".equals(webMap.getScheme()) || webMap.getUserInfo() != null
-                    || (webMap.getPort() != -1 && webMap.getPort() != 443)
-                    || !("map.naver.com".equals(webMap.getHost()) || "map.kakao.com".equals(webMap.getHost()))) {
-                webMap = Uri.parse("https://map.naver.com/p/search/" + Uri.encode(name));
-            }
+            // Rebuild the Naver web route even for links from an older cached web page.
+            double radius = 6378137.0;
+            double x = radius * Math.toRadians(longitude);
+            double y = radius * Math.log(Math.tan(Math.PI / 4 + Math.toRadians(latitude) / 2));
+            Uri webMap = Uri.parse("https://map.naver.com/p/directions/-/" + x + "," + y
+                    + "," + Uri.encode(name) + ",,ADDRESS_POI/-/car");
             if (!openExternal(new Intent(Intent.ACTION_VIEW, webMap).addCategory(Intent.CATEGORY_BROWSABLE))) {
                 Toast.makeText(this, "길안내를 열 수 있는 앱이 없습니다.", Toast.LENGTH_LONG).show();
             }
