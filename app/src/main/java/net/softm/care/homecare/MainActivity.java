@@ -291,9 +291,10 @@ public class MainActivity extends Activity {
             if (getIntent().getBooleanExtra(ConsultationNotifications.OPEN_INBOX, false)) incoming = Uri.parse(HOME + "institution-inbox.html");
             web.loadUrl((authReturn(incoming) || getIntent().getBooleanExtra(ConsultationNotifications.OPEN_INBOX, false)) ? incoming.toString() : HOME, java.util.Collections.singletonMap("Cache-Control", "no-cache")); // SOFTM-MEMBERS 날짜:20261120 : 콜드 복귀에서도 코드 검증은 웹의 원래 PKCE 정보로 수행
         }
+        // 돌봄한눈만 하단 네이티브/배너 및 전면 광고를 사용하지 않는다.
+        // 종료 확인 광고와 UMP 동의 처리는 기존 공통 라이브러리를 유지한다.
         ads = new HannunAds(this, adSection, new HannunAdConfig(
-            getString(R.string.admob_native_ad_unit_id), null,
-            getString(R.string.admob_interstitial_ad_unit_id),
+            null, null, null,
             getString(R.string.admob_exit_banner_ad_unit_id)));
         ads.start();
     }
