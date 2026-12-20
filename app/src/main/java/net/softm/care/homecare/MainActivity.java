@@ -61,7 +61,6 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        enterImmersiveMode();
         appUpdater = new HannunInAppUpdateManager(this, null);
         appReviewer = new HannunInAppReviewManager(this);
         LinearLayout root = new LinearLayout(this);
@@ -129,6 +128,7 @@ public class MainActivity extends Activity {
         LinearLayout adSection = new LinearLayout(this);
         root.addView(adSection, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
+        enterImmersiveMode();
         WebSettings settings = web.getSettings();
         // 첫 요청부터 네이티브 광고 지면을 식별합니다.
         settings.setUserAgentString(settings.getUserAgentString() + " AdMobNative/1");
@@ -341,6 +341,7 @@ public class MainActivity extends Activity {
             && (uri.getPort() == -1 || uri.getPort() == 443);
     }
     private void enterImmersiveMode() {
+        if (getWindow() == null) return;
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             android.view.WindowInsetsController controller = getWindow().getInsetsController();
@@ -349,10 +350,13 @@ public class MainActivity extends Activity {
                 controller.hide(android.view.WindowInsets.Type.systemBars());
             }
         } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            View decorView = getWindow().peekDecorView();
+            if (decorView != null) {
+                decorView.setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            }
         }
     }
 
