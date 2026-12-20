@@ -36,6 +36,8 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://dolbomhannun.kr/";
     private static final String PRIMARY_HOST = "dolbomhannun.kr";
     private static final String LEGACY_HOST = "homecare.designboard.net";
+    private static final String NAVER_MAP_PACKAGE = "com.nhn.android.nmap";
+    private static final String DEVELOPER_APPS = "https://play.google.com/store/apps/developer?id=softmnet";
     /** SOFTM-MEMBERS START 날짜:20261120 : 외부 SNS 인증 복귀와 기관 증빙 선택을 공식 웹 화면에만 허용 */
     private static final int DOCUMENT_REQUEST = 620;
     private static final int SAVE_DOCUMENT_REQUEST = 621;
@@ -59,6 +61,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        enterImmersiveMode();
         appUpdater = new HannunInAppUpdateManager(this, null);
         appReviewer = new HannunInAppReviewManager(this);
         LinearLayout root = new LinearLayout(this);
@@ -167,6 +170,7 @@ public class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if ("intent".equalsIgnoreCase(request.getUrl().getScheme()) && !request.isForMainFrame()) return true;
                 return route(request.getUrl());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return route(Uri.parse(url)); }
@@ -336,9 +340,90 @@ public class MainActivity extends Activity {
         return "https".equals(uri.getScheme()) && officialHost
             && (uri.getPort() == -1 || uri.getPort() == 443);
     }
+    private void enterImmersiveMode() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(android.view.WindowInsets.Type.systemBars());
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) enterImmersiveMode();
+    }
+
+    private boolean openExternal(Intent intent) {
+        try { startActivity(intent); return true; }
+        catch (ActivityNotFoundException | SecurityException e) { return false; }
+    }
+
+    private void openDeveloperApps() {
+        Uri url = Uri.parse(DEVELOPER_APPS);
+        Intent play = new Intent(Intent.ACTION_VIEW, url);
+        play.setPackage("com.android.vending");
+        if (!openExternal(play) && !openExternal(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))) {
+            Toast.makeText(this, "개발자 앱 목록을 열지 못했습니다.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // Rebuild only the supported navigation intent; never dispatch URI-supplied components or flags.
+    private boolean launchNaverNavigation(Uri uri) {
+        if (web == null || web.getUrl() == null || !trusted(Uri.parse(web.getUrl()))) return false;
+        try {
+            Intent parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
+            Uri target = parsed.getData();
+            if (target == null || !"nmap".equals(target.getScheme()) || !"navigation".equals(target.getEncodedAuthority())
+                    || !NAVER_MAP_PACKAGE.equals(parsed.getPackage()) || !Intent.ACTION_VIEW.equals(parsed.getAction())
+                    || (target.getPath() != null && !target.getPath().isEmpty())) return false;
+            String name = target.getQueryParameter("dname");
+            String lat = target.getQueryParameter("dlat");
+            String lng = target.getQueryParameter("dlng");
+            if (name == null || lat == null || lng == null) return false;
+            double latitude = Double.parseDouble(lat), longitude = Double.parseDouble(lng);
+            if (!Double.isFinite(latitude) || !Double.isFinite(longitude)
+                    || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return false;
+            Uri navigation = new Uri.Builder().scheme("nmap").authority("navigation")
+                    .appendQueryParameter("dlat", lat).appendQueryParameter("dlng", lng)
+                    .appendQueryParameter("dname", name).appendQueryParameter("appname", getPackageName()).build();
+            Intent map = new Intent(Intent.ACTION_VIEW, navigation).addCategory(Intent.CATEGORY_BROWSABLE);
+            map.setPackage(NAVER_MAP_PACKAGE);
+            if (openExternal(map)) return true;
+
+            // The web supplies a destination-specific fallback. Only known HTTPS map hosts are allowed.
+            String fallback = parsed.getStringExtra("browser_fallback_url");
+            Uri webMap = fallback == null ? null : Uri.parse(fallback);
+            if (webMap == null || !"https".equals(webMap.getScheme()) || webMap.getUserInfo() != null
+                    || (webMap.getPort() != -1 && webMap.getPort() != 443)
+                    || !("map.naver.com".equals(webMap.getHost()) || "map.kakao.com".equals(webMap.getHost()))) {
+                webMap = Uri.parse("https://map.naver.com/p/search/" + Uri.encode(name));
+            }
+            if (!openExternal(new Intent(Intent.ACTION_VIEW, webMap).addCategory(Intent.CATEGORY_BROWSABLE))) {
+                Toast.makeText(this, "길안내를 열 수 있는 앱이 없습니다.", Toast.LENGTH_LONG).show();
+            }
+            return true;
+        } catch (java.net.URISyntaxException | RuntimeException malformed) {
+            return false;
+        }
+    }
+
     private boolean route(Uri uri) {
         if (trusted(uri)) return false;
         String scheme = uri.getScheme();
+        if ("intent".equalsIgnoreCase(scheme)) {
+            if (!launchNaverNavigation(uri)) {
+                Toast.makeText(this, "지원하지 않는 링크입니다.", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        }
         Intent intent;
         if ("tel".equalsIgnoreCase(scheme)) {
             // Rebuild the URI: OEM dialers may not accept formatting or tel:// links.
@@ -411,7 +496,7 @@ public class MainActivity extends Activity {
             locationCallback.invoke(locationOrigin, allowed, false); locationCallback = null;
         }
     }
-    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else ads.showExitConfirmation(); }
+    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else ads.showExitConfirmation(this::finish, "개발자 다른 앱보기", this::openDeveloperApps); }
 
     /** SOFTM-EXIT-AD-PRELOAD END */
     /** SOFTM-EXIT-AD END */
@@ -479,7 +564,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
     @Override protected void onPause() { ads.onPause(); appReviewer.onPause(); appUpdater.onPause(); web.onPause(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); appUpdater.onResume(); appReviewer.onResume(); if (web != null) web.onResume(); ads.onResume(); }
+    @Override protected void onResume() { super.onResume(); enterImmersiveMode(); appUpdater.onResume(); appReviewer.onResume(); if (web != null) web.onResume(); ads.onResume(); }
     @Override protected void onDestroy() {
         appReviewer.destroy();
         if (fileSaveResult != null) { fileSaveResult.cancel(); fileSaveResult = null; fileSaveBytes = null; fileSaveOrigin = null; }
