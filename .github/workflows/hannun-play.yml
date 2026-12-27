@@ -1,0 +1,89 @@
+name: Hannun Play release
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        type: choice
+        options: [huyanghannun, homecare]
+        required: true
+      mode:
+        type: choice
+        options: [check, validate, internal, production]
+        default: check
+        required: true
+      version:
+        description: Approved version code (required except check)
+        type: string
+      sha256:
+        description: Signed AAB SHA-256 (required except check)
+        type: string
+permissions: {}
+concurrency:
+  group: hannun-play-${{ inputs.app }}
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'softm/softm.care.homecare'
+    runs-on: ubuntu-24.04
+    environment: play-internal
+    timeout-minutes: 10
+    steps:
+      - name: Verify Play bundle and release exact version
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          APP: ${{ inputs.app }}
+          MODE: ${{ inputs.mode }}
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.sha256 }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {createSign} from 'node:crypto';
+          const {APP,MODE,VERSION,DIGEST}=process.env;
+          const pkg=new Map([['huyanghannun','net.softm.huyanghannun'],['homecare','net.softm.care.homecare']]).get(APP);
+          if (!pkg || !['check','validate','internal','production'].includes(MODE)) throw Error('Invalid target');
+          if (MODE!=='check' && (!/^[1-9]\d{0,9}$/.test(VERSION) || !/^[a-f0-9]{64}$/.test(DIGEST))) throw Error('Version and SHA-256 required');
+          let key;
+          try {key=JSON.parse(process.env.PLAY_SERVICE_ACCOUNT_JSON)} catch {throw Error('Missing or invalid Play credential')}
+          if(key.client_email!=='hannun-play-deploy@softm-hannun-api.iam.gserviceaccount.com') throw Error('Unexpected service account');
+          const encode=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+          const aud='https://oauth2.googleapis.com/token',iat=Math.floor(Date.now()/1000);
+          const jwt=encode({alg:'RS256',typ:'JWT'})+'.'+encode({iss:key.client_email,scope:'https://www.googleapis.com/auth/androidpublisher',aud,iat,exp:iat+600});
+          const assertion=jwt+'.'+createSign('RSA-SHA256').update(jwt).sign(key.private_key,'base64url');
+          const auth=await fetch(aud,{method:'POST',redirect:'error',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});
+          if(!auth.ok) throw Error('OAuth HTTP '+auth.status);
+          const {access_token}=await auth.json();
+          if(!access_token) throw Error('Empty token');
+          console.log('Authenticated expected Play account for '+pkg);
+          const base='https://androidpublisher.googleapis.com/androidpublisher/v3/applications/'+pkg+'/edits';
+          async function api(path,method='GET',data){
+            const r=await fetch(base+path,{method,redirect:'error',headers:{Authorization:'Bearer '+access_token,'Content-Type':'application/json'},body:JSON.stringify(data)});
+            const obj=await r.json().catch(()=>({}));
+            if(!r.ok) throw Error(method+' '+r.status+' '+(obj.error?.message||'Play API failure'));
+            return obj;
+          }
+          const {id}=await api('','POST',{});
+          if(!id) throw Error('Missing edit');
+          const edit='/'+encodeURIComponent(id);
+          let committed=false;
+          try {
+            const {bundles=[]}=await api(edit+'/bundles');
+            const {tracks=[]}=await api(edit+'/tracks');
+            console.log('Play access OK. Bundles:',bundles.map(b=>b.versionCode),'Tracks:',tracks.map(t=>t.track));
+            if(MODE!=='check'){
+              if(!bundles.some(b=>String(b.versionCode)===VERSION && b.sha256===DIGEST)) throw Error('Approved AAB missing or hash mismatch');
+              const track=MODE==='internal'?'internal':'production';
+              const releases=t=>tracks.find(x=>x.track===t)?.releases||[];
+              if(track==='production' && !releases('internal').some(r=>r.status==='completed' && r.versionCodes?.includes(VERSION))) throw Error('Internal test required');
+              if(releases(track).some(r=>r.status!=='completed'||r.versionCodes.some(v=>Number(v)>=Number(VERSION)))) throw Error('Existing rollout or non-increasing version');
+              await api(edit+'/tracks/'+track,'PUT',{track,releases:[{versionCodes:[VERSION],status:'completed'}]});
+              await api(edit+':validate','POST');
+              if(MODE!=='validate'){
+                await api(edit+':commit','POST');
+                committed=true;
+                console.log('Submitted',pkg,track,VERSION);
+              }
+            }
+          } finally {
+            if(!committed) await api(edit,'DELETE');
+          }
+          NODE
