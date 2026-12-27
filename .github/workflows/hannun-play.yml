@@ -8,7 +8,7 @@ on:
         required: true
       mode:
         type: choice
-        options: [check, validate, internal, production]
+        options: [check, upload, validate, internal, production]
         default: check
         required: true
       version:
@@ -28,6 +28,35 @@ jobs:
     environment: play-internal
     timeout-minutes: 10
     steps:
+      - name: Fetch approved release ZIP and verify signed AAB
+        if: inputs.mode == 'upload'
+        env:
+          SOURCE: ${{ secrets.HANNUN_RELEASE_ZIP_URL }}
+          DIGEST: ${{ inputs.sha256 }}
+          APP: ${{ inputs.app }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]] || exit 2
+          case "$SOURCE" in
+            https://*.oaiusercontent.com/*|https://*.blob.core.windows.net/*|https://release-assets.githubusercontent.com/*) ;;
+            *) echo "Missing or unsupported private release URL"; exit 2 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --fail --silent --max-time 120 --max-filesize 209715200 --output release.zip "$SOURCE" || { echo 'Release download failed or expired'; exit 1; }
+          unset SOURCE
+          ulimit -f 204800
+          unzip -p release.zip app-release.aab > signed.aab
+          rm release.zip
+          echo "$DIGEST  signed.aab" | sha256sum -c -
+          jarsigner -verify -J-Duser.language=en signed.aab > verification.txt
+          grep -q 'jar verified' verification.txt
+          if grep -qi 'unsigned entries' verification.txt; then exit 1; fi
+          if [[ "$APP" == huyanghannun ]]; then
+            keytool -J-Duser.language=en -printcert -jarfile signed.aab > signing.txt
+            grep -Fq 'SHA256: 8D:50:96:09:80:83:90:20:81:0E:91:D2:26:A8:1E:9D:B9:0B:26:36:0B:14:2D:00:0F:97:B2:DA:78:69:21:0E' signing.txt
+          fi
       - name: Verify Play bundle and release exact version
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -37,10 +66,12 @@ jobs:
           DIGEST: ${{ inputs.sha256 }}
         run: |
           node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
           import {createSign} from 'node:crypto';
           const {APP,MODE,VERSION,DIGEST}=process.env;
           const pkg=new Map([['huyanghannun','net.softm.huyanghannun'],['homecare','net.softm.care.homecare']]).get(APP);
-          if (!pkg || !['check','validate','internal','production'].includes(MODE)) throw Error('Invalid target');
+          if (!pkg || !['check','upload','validate','internal','production'].includes(MODE)) throw Error('Invalid target');
           if (MODE!=='check' && (!/^[1-9]\d{0,9}$/.test(VERSION) || !/^[a-f0-9]{64}$/.test(DIGEST))) throw Error('Version and SHA-256 required');
           let key;
           try {key=JSON.parse(process.env.PLAY_SERVICE_ACCOUNT_JSON)} catch {throw Error('Missing or invalid Play credential')}
@@ -69,7 +100,30 @@ jobs:
             const {bundles=[]}=await api(edit+'/bundles');
             const {tracks=[]}=await api(edit+'/tracks');
             console.log('Play access OK. Bundles:',bundles.map(b=>b.versionCode),'Tracks:',tracks.map(t=>t.track));
-            if(MODE!=='check'){
+            if(MODE==='upload'){
+              const match=b=>String(b.versionCode)===VERSION && b.sha256===DIGEST;
+              if(bundles.some(match)){
+                console.log('Exact bundle already registered',VERSION);
+              } else {
+                if(bundles.some(b=>String(b.versionCode)===VERSION)) throw Error('Version already occupied');
+                const bytes=readFileSync(process.env.RUNNER_TEMP+'/signed.aab');
+                if(createHash('sha256').update(bytes).digest('hex')!==DIGEST) throw Error('AAB changed');
+                const url=base.replace('/androidpublisher/v3/','/upload/androidpublisher/v3/')+edit+'/bundles?uploadType=media';
+                const result=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),
+                  headers:{Authorization:'Bearer '+access_token,'Content-Type':'application/octet-stream'},body:bytes});
+                const bundle=await result.json().catch(()=>({}));
+                if(!result.ok) throw Error('Bundle upload HTTP '+result.status+' '+(bundle.error?.message||'rejected'));
+                if(!match(bundle)) throw Error('Play version or digest mismatch');
+                console.log('Play verified uploaded bundle',pkg,VERSION,DIGEST);
+                if(!bundles.length && tracks.every(t=>!t.releases?.length)){
+                  await api(edit+'/tracks/internal','PUT',{track:'internal',releases:[{versionCodes:[VERSION],status:'draft'}]});
+                }
+                await api(edit+':validate','POST');
+                await api(edit+':commit','POST');
+                committed=true;
+                console.log('Bundle edit committed',pkg,VERSION);
+              }
+            } else if(MODE!=='check'){
               if(!bundles.some(b=>String(b.versionCode)===VERSION && b.sha256===DIGEST)) throw Error('Approved AAB missing or hash mismatch');
               const track=MODE==='internal'?'internal':'production';
               const releases=t=>tracks.find(x=>x.track===t)?.releases||[];
